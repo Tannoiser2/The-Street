@@ -135,6 +135,7 @@ var _trascinato := false
 # tocca e trascina le carte; due dita pizzicano per lo zoom e scorrono per
 # spostare il tavolo.
 const SOGLIA_TOCCO := 22.0
+var tocco := ToccoMappa.new()
 var _tocchi: Dictionary = {}
 var _pizzico := 0.0
 var _centro_dita := Vector2.ZERO
@@ -492,6 +493,7 @@ func _sul_tavolo(pixel: Vector2, alto: float) -> Vector3:
 
 # ---- le dita ------------------------------------------------------------
 func _tocco(e: InputEventScreenTouch) -> void:
+	tocco.evento(e)     # tiene il conto delle dita per i gesti a due dita
 	if e.pressed:
 		_tocchi[e.index] = e.position
 		if _tocchi.size() == 1:
@@ -517,23 +519,24 @@ func _tocco(e: InputEventScreenTouch) -> void:
 		if ctl != null and vista != null: _aggiorna()
 
 func _trascina_dito(e: InputEventScreenDrag) -> void:
+	# due dita (modulo comune ToccoMappa): pizzicano per lo zoom, ruotano il tavolo nello stesso
+	# verso delle dita, scorrendo spostano e, salendo o scendendo insieme, inclinano la vista;
+	# il dito che resta dopo un gesto a due dita non muove nulla finché non si staccano tutte
+	var g := tocco.evento(e)
 	_tocchi[e.index] = e.position
 	if ctl == null: return
 	if _tocchi.size() == 1:
 		if _premuto != MOUSE_BUTTON_NONE: _sposta(e.position, e.relative, SOGLIA_TOCCO)
 		return
-	if _orbita == null: return
-	var dita: Array = _tocchi.values()
-	var a: Vector2 = dita[0]
-	var b: Vector2 = dita[1]
-	var d := a.distance_to(b)
-	var c := (a + b) / 2.0
-	if _pizzico > 0.0 and d > 0.0:
-		_orbita.zoom(log(d / _pizzico) / log(CameraOrbita.PASSO_ZOOM))
-		_orbita.trasla(c - _centro_dita, get_viewport().get_visible_rect().size.y)
-		vista.muovi_telecamera()
-	_pizzico = d
-	_centro_dita = c
+	if _orbita == null or g["dita"] < 2: return
+	if g["zoom"] != 1.0:
+		_orbita.zoom(log(g["zoom"]) / log(CameraOrbita.PASSO_ZOOM))
+	_orbita.imbardata = wrapf(_orbita.imbardata + rad_to_deg(g["ruota"]), -180.0, 180.0)
+	# dita che salgono: vista più radente
+	_orbita.inclinazione = clampf(_orbita.inclinazione + g["inclina"] * 0.23,
+		CameraOrbita.INCLINAZIONE_MIN, CameraOrbita.INCLINAZIONE_MAX)
+	_orbita.trasla(g["sposta"], get_viewport().get_visible_rect().size.y)
+	vista.muovi_telecamera()
 
 func _inizia_pizzico() -> void:
 	var dita: Array = _tocchi.values()
